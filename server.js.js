@@ -358,6 +358,15 @@ async function handle(req,res){
     const place=str(b.place,40)||'—';putDoc('access',rid(),{uid:id,name:a.name,place,by:u.id,t:Date.now()});
     return send(res,200,{ok:true,name:a.name,id:a.id,college:(getCfg().colleges.find(c=>c.id===a.college)||{}).name||'',year:a.year})}
   if(m==='GET'&&p==='/api/access'){const u=need(req);if(u.role!=='staff')throw E(403,'لموظفي الأقسام فقط');return send(res,200,{ok:true,log:q("SELECT data FROM docs WHERE path='access' ORDER BY json_extract(data,'$.t') DESC LIMIT 50").map(r=>JSON.parse(r.data))})}
+  if(m==='GET'&&p==='/api/access/export'){
+    const u=need(req);if(u.role!=='staff')throw E(403,'لموظفي الأقسام فقط');
+    const sp=new URL(req.url,'http://x').searchParams,okD=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?d:'',from=okD(sp.get('from')),to=okD(sp.get('to')),pl=str(sp.get('place'),40);
+    const dF=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo'}),tF=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:false});
+    const cell=v=>{v=String(v==null?'':v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+    const rows=q("SELECT data FROM docs WHERE path='access' ORDER BY json_extract(data,'$.t') DESC LIMIT 20000").map(r=>JSON.parse(r.data)).map(x=>({...x,d:dF.format(x.t),h:tF.format(x.t)})).filter(x=>(!from||x.d>=from)&&(!to||x.d<=to)&&(!pl||x.place===pl));
+    const csv='\ufeff'+['التاريخ,الوقت,رقم الطالب,الاسم,المكان,سُجّل بواسطة'].concat(rows.map(x=>[x.d,x.h,x.uid,x.name,x.place,x.by].map(cell).join(','))).join('\r\n')+'\r\n';
+    res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="access-log.csv"','Cache-Control':'no-store'});return res.end(csv);
+  }
   if(m==='POST'&&p==='/api/db'){const u=need(req);return send(res,200,{ok:true,...dbOp(pub(u),await readJson(req))})}
   if(m==='POST'&&p==='/api/upload'){const u=need(req);return send(res,200,{ok:true,...await upload(req,u)})}
   if(m==='DELETE'&&p.startsWith('/api/upload/')){const u=need(req),id=dec(p.slice(12)),f=q1('SELECT * FROM files WHERE id=?',id);

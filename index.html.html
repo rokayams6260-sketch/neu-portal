@@ -3076,7 +3076,29 @@ function qrView(){
   return `<div class='card' style='text-align:center'><h2>🪪 كود الدخول الجامعي</h2><div id='qrb' style='display:inline-block;background:#fff;padding:12px;border-radius:14px'></div><p class='mut'>الكود بيتجدد كل دقيقة تقريباً. يُستخدم بعد موافقة الجامعة للتحقق من الهوية وتسجيل الدخول في البوابات والمكتبة والمعامل.</p><code style='word-break:break-all;font-size:.7rem'>${QC?esc(QC.code):''}</code></div>`}
 function scanView(){
   if(!SC.loaded){SC.loaded=1;api('/api/access').then(r=>{if(r.ok){SC.log=r.log;render()}})}
-  return `<div class='card'><h2>📷 فحص كود الطالب</h2><div class='row'><label style='flex:1'>الكود<input id='qc' placeholder='الصق أو اكتب الكود'></label><label>المكان<select id='qp'>${['بوابة الحرم','المكتبة','المعمل','فعالية'].map(x=>`<option>${x}</option>`).join('')}</select></label><button class='p' onclick='doScan()'>تحقق</button>${window.BarcodeDetector?`<button onclick='camScan()'>📷 كاميرا</button>`:''}</div><video id='cv' playsinline muted style='display:none;width:100%;max-width:320px;border-radius:12px;margin-top:8px'></video>${SC.res?`<p class='note' style='margin-top:10px'>${SC.res}</p>`:''}</div><div class='card'><h2>آخر عمليات الدخول</h2>${SC.log.map(x=>`<div class='slot'><div><b>${esc(x.name)}</b> <span class='mut'>${esc(x.place)}</span></div><span class='mut'>${fmtT(x.t)}</span></div>`).join('')||"<div class='empty'>لا يوجد سجل.</div>"}</div>`}
+  return `<div class='card'><h2>📷 فحص كود الطالب</h2><div class='row'><label style='flex:1'>الكود<input id='qc' placeholder='الصق أو اكتب الكود'></label><label>المكان<select id='qp'>${['بوابة الحرم','المكتبة','المعمل','فعالية'].map(x=>`<option>${x}</option>`).join('')}</select></label><button class='p' onclick='doScan()'>تحقق</button>${window.BarcodeDetector?`<button onclick='camScan()'>📷 كاميرا</button><button class='p' id='cb' onclick='contScan()'>${CS.on?'⏹ إيقاف المسح':'▶ مسح مستمر'}</button>`:''}</div><video id='cv' playsinline muted style='display:none;width:100%;max-width:320px;border-radius:12px;margin-top:8px'></video><div id='cres' style='display:none'></div>${SC.res?`<p class='note' style='margin-top:10px'>${SC.res}</p>`:''}</div><div class='card'><h2>⬇️ تصدير السجل (Excel / CSV)</h2><div class='row'><label>من<input type='date' id='xf'></label><label>إلى<input type='date' id='xt'></label><label>المكان<select id='xp'><option value=''>كل الأماكن</option>${['بوابة الحرم','المكتبة','المعمل','فعالية'].map(x=>`<option>${x}</option>`).join('')}</select></label><button onclick='exportLog()'>تحميل CSV</button></div><p class='mut'>لو سبت التواريخ فاضية هيتصدّر كل السجل المتاح (آخر 90 يوم).</p></div><div class='card'><h2>آخر عمليات الدخول</h2><div id='clog'>${SC.log.map(x=>`<div class='slot'><div><b>${esc(x.name)}</b> <span class='mut'>${esc(x.place)}</span></div><span class='mut'>${fmtT(x.t)}</span></div>`).join('')||"<div class='empty'>لا يوجد سجل.</div>"}</div></div>`}
+var CS={on:0,last:{},stop:null};
+function exportLog(){const p=new URLSearchParams();[['from','#xf'],['to','#xt'],['place','#xp']].forEach(([k,i])=>{const v=$(i).value;if(v)p.set(k,v)});location.href='/api/access/export?'+p}
+async function contScan(){
+  if(CS.on){CS.stop&&CS.stop();return}
+  const v=$('#cv');let st;try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){alert('تعذر فتح الكاميرا');return}
+  v.srcObject=st;v.style.display='block';await v.play();CS.on=1;CS.last={};
+  const d=new BarcodeDetector({formats:['qr_code']}),b0=$('#cb');if(b0)b0.textContent='⏹ إيقاف المسح';
+  CS.stop=()=>{CS.on=0;CS.stop=null;st.getTracks().forEach(t=>t.stop());const v2=$('#cv');if(v2)v2.style.display='none';const b=$('#cb');if(b)b.textContent='▶ مسح مستمر'};
+  const show=(ok,t)=>{const e=$('#cres');if(!e)return;e.style.cssText='display:block;margin-top:10px;padding:12px;border-radius:12px;font-weight:700;color:#fff;background:'+(ok?'#1a9d57':'#c0392b');e.textContent=t};
+  const tick=async()=>{
+    if(!CS.on)return;if($('#cv')!==v||tab!=='scan'){CS.stop&&CS.stop();return}
+    try{const r=await d.detect(v),c=r[0]&&r[0].rawValue;
+      if(c&&!(CS.last[c]>Date.now()-8000)){
+        CS.last[c]=Date.now();for(const k in CS.last)if(CS.last[k]<Date.now()-60000)delete CS.last[k];
+        const place=$('#qp').value,x=await api('/api/qr/check',{code:c,place});
+        if(navigator.vibrate)navigator.vibrate(x.ok?80:[80,60,80]);
+        if(x.ok){show(1,'✅ '+x.name+' ('+x.id+') · '+x.college+' · الفرقة '+x.year);SC.log.unshift({name:x.name,place,t:Date.now()});SC.log=SC.log.slice(0,50);
+          const L=$('#clog');if(L)L.innerHTML=SC.log.map(y=>`<div class='slot'><div><b>${esc(y.name)}</b> <span class='mut'>${esc(y.place)}</span></div><span class='mut'>${fmtT(y.t)}</span></div>`).join('')}
+        else show(0,'❌ '+(x.error||'فشل'))}
+    }catch(e){}
+    setTimeout(tick,300)};
+  tick()}
 async function camScan(){const v=$('#cv');let st;try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){alert('تعذر فتح الكاميرا');return}
   v.srcObject=st;v.style.display='block';await v.play();const d=new BarcodeDetector({formats:['qr_code']});
   const stop=()=>{st.getTracks().forEach(t=>t.stop());v.style.display='none'};
